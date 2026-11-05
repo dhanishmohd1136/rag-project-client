@@ -1,25 +1,47 @@
 
 "use client";
 
-import React, { use, useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { use, useEffect, useState } from "react";
 import { ConversationsList } from "@/components/projects/ConversationsList";
 import { KnowledgeBaseSidebar } from "@/components/projects/KnowledgeBaseSidebar";
 import { FileDetailsModal } from "@/components/projects/FileDetailsModal";
-import { ProjectSettings } from "@/lib/types";
+import { useAuth } from "@clerk/nextjs";
+import { apiClient } from "@/lib/api";
+import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { NotFound } from "@/components/ui/NotFound";
+import toast from "react-hot-toast";
+import { Project, Chat, ProjectDocument, ProjectSettings } from "@/lib/types";
 
 interface ProjectPageProps {
   params: Promise<{
-    projectId?: string;
-    projectid?: string;
+    projectId: string;
   }>;
   initialTab?: "documents" | "settings";
 }
 
+interface ProjectData {
+  project: Project | null;
+  chats: Chat[];
+  documents: ProjectDocument[];
+  settings: ProjectSettings | null;
+}
+
 function ProjectPage({ params, initialTab = "documents" }: ProjectPageProps) {
-  const router = useRouter();
-  const resolvedParams = use(params);
-  const projectId = resolvedParams.projectId || resolvedParams.projectid || "";
+  const { projectId } = use(params);
+  const { getToken, userId } = useAuth();
+
+  // Data state
+  const [data, setData] = useState<ProjectData>({
+    project: null,
+    chats: [],
+    documents: [],
+    settings: null,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [isCreatingChat, setIsCreatingChat] = useState(false);
 
   // UI states
   const [activeTab, setActiveTab] = useState<"documents" | "settings">(
@@ -30,84 +52,96 @@ function ProjectPage({ params, initialTab = "documents" }: ProjectPageProps) {
     null
   );
 
-  // Mock data for static UI
-  const mockProject = {
-    id: projectId,
-    name: "Research Analysis Project",
-    description: "AI and machine learning research papers",
-    created_at: "2026-11-01T00:00:00.000Z",
-    clerk_id: "user_123",
-  };
+  // Load all data
+  useEffect(() => {
+    const loadAllData = async () => {
+      if (!userId) return;
 
-  const mockChats = [
-    {
-      id: "chat_1",
-      project_id: projectId,
-      title: "Chat #1234",
-      created_at: "2026-11-04T00:00:00.000Z",
-      clerk_id: "user_123",
-    },
-    {
-      id: "chat_2",
-      project_id: projectId,
-      title: "Chat #5678",
-      created_at: "2026-11-03T00:00:00.000Z",
-      clerk_id: "user_123",
-    },
-  ];
+      try {
+        setLoading(true);
+        setError(null);
 
-  const mockDocuments = [
-    {
-      id: "doc_1",
-      project_id: projectId,
-      filename: "research_paper.pdf",
-      s3_key: "projects/123/documents/research_paper.pdf",
-      file_size: 2457600,
-      file_type: "application/pdf",
-      processing_status: "completed",
-      clerk_id: "user_123",
-      created_at: "2026-11-05T00:00:00.000Z",
-      source_type: "file",
-      processing_details: {},
-    },
-  ];
+        const token = await getToken();
 
-  const [projectSettings, setProjectSettings] = useState<ProjectSettings>(
-    () => ({
-      id: "settings_1",
-      project_id: projectId,
-      embedding_model: "text-embedding-3-large",
-      rag_strategy: "basic",
-      agent_type: "agentic",
-      chunks_per_search: 10,
-      final_context_size: 5,
-      similarity_threshold: 0.3,
-      number_of_queries: 5,
-      reranking_enabled: true,
-      reranking_model: "rerank-english-v3.0",
-      vector_weight: 0.7,
-      keyword_weight: 0.3,
-      created_at: "2026-11-01T00:00:00.000Z",
-    })
-  );
+        const [projectRes, chatsRes, documentsRes, settingsRes] =
+          await Promise.all([
+            apiClient.get(`/api/projects/${projectId}`, token),
+            apiClient.get(`/api/projects/${projectId}/chats`, token),
+            apiClient.get(`/api/projects/${projectId}/files`, token),
+            apiClient.get(`/api/projects/${projectId}/settings`, token),
+          ]);
 
-  // Tab navigation
-  const handleTabChange = (tab: "documents" | "settings") => {
-    setActiveTab(tab);
-    if (tab === "settings") {
-      router.push(`/projects/${projectId}/settings`);
-    } else {
-      router.push(`/projects/${projectId}`);
-    }
-  };
+        setData({
+          project: projectRes.data,
+          chats: chatsRes.data,
+          documents: documentsRes.data,
+          settings: settingsRes.data,
+        });
+      } catch (err) {
+        setError("Failed to fetch data");
+        toast.error("Failed to fetch data");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadAllData();
+  }, [userId, projectId]);
 
   // Chat-related methods
   const handleCreateNewChat = async () => {
-    console.log("Create new Chat");
+    if (!userId) return;
+
+    try {
+      setIsCreatingChat(true);
+
+      const token = await getToken();
+
+      const chatNumber = Date.now() % 10000;
+
+      const result = await apiClient.post(
+        "/api/chats",
+        {
+          title: `Chat #${chatNumber}`,
+          project_id: projectId,
+        },
+        token
+      );
+
+      const savedChat = result.data;
+
+      // Update local state
+      setData((prev) => ({
+        ...prev,
+        chats: [savedChat, ...prev.chats],
+      }));
+
+      toast.success("Chat Created successfully");
+    } catch (err) {
+      toast.error("Failed to create chat");
+    } finally {
+      setIsCreatingChat(false);
+    }
   };
 
   const handleDeleteChat = async (chatId: string) => {
-    console.log("Chat Deleted");
+    if (!userId) return;
+
+    try {
+      const token = await getToken();
+
+      await apiClient.delete(`/api/chats/${chatId}`, token);
+
+      // Update local state
+      setData((prev) => ({
+        ...prev,
+        chats: prev.chats.filter((chat) => chat.id !== chatId),
+      }));
+
+      toast.success("Chat deleted successfully");
+    } catch (err) {
+      toast.error("Failed to delete chat");
+    }
   };
 
   const handleChatClick = (chatId: string) => {
@@ -133,26 +167,70 @@ function ProjectPage({ params, initialTab = "documents" }: ProjectPageProps) {
   };
 
   // Project settings
-  const handleDraftSettings = (updates: Partial<ProjectSettings>) => {
-    setProjectSettings((prev) => ({ ...prev, ...updates }));
+  const handleDraftSettings = (updates: any) => {
+    setData((prev) => {
+      // If no settings exist yet, we can't update them
+      if (!prev.settings) {
+        console.warn("Cannot update settings: not loaded yet");
+        return prev;
+      }
+
+      // Merge the updates into existing settings
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          ...updates,
+        },
+      };
+    });
   };
 
   const handlePublishSettings = async () => {
-    console.log("Make API call to publish settings", projectSettings);
+    if (!userId || !data.settings) {
+      toast.error("Cannot save settings");
+    }
+
+    try {
+      const token = await getToken();
+
+      const result = await apiClient.put(
+        `/api/projects/${projectId}/settings`,
+        data.settings,
+        token
+      );
+
+      setData((prev) => ({
+        ...prev,
+        settings: result.data,
+      }));
+
+      toast.success("Settings saved successfully!");
+    } catch (err) {
+      toast.error("Failed to save settings!");
+    }
   };
 
+  if (loading) {
+    return <LoadingSpinner message="Loading project..." />;
+  }
+
+  if (!data.project) {
+    return <NotFound message="Project not found" />;
+  }
+
   const selectedDocument = selectedDocumentId
-    ? mockDocuments.find((doc) => doc.id == selectedDocumentId)
+    ? data.documents.find((doc) => doc.id == selectedDocumentId)
     : null;
 
   return (
     <>
       <div className="flex h-screen bg-[#0d1117] gap-4 p-4">
         <ConversationsList
-          project={mockProject}
-          conversations={mockChats}
-          error={null}
-          loading={false}
+          project={data.project}
+          conversations={data.chats}
+          error={error}
+          loading={isCreatingChat}
           onCreateNewChat={handleCreateNewChat}
           onChatClick={handleChatClick}
           onDeleteChat={handleDeleteChat}
@@ -161,13 +239,13 @@ function ProjectPage({ params, initialTab = "documents" }: ProjectPageProps) {
         {/* KnowledgeBase Sidebar */}
         <KnowledgeBaseSidebar
           activeTab={activeTab}
-          onSetActiveTab={handleTabChange}
-          projectDocuments={mockDocuments}
+          onSetActiveTab={setActiveTab}
+          projectDocuments={data.documents}
           onDocumentUpload={handleDocumentUpload}
           onDocumentDelete={handleDocumentDelete}
           onOpenDocument={handleOpenDocument}
           onUrlAdd={handleUrlAdd}
-          projectSettings={projectSettings}
+          projectSettings={data.settings}
           settingsError={null}
           settingsLoading={false}
           onUpdateSettings={handleDraftSettings}

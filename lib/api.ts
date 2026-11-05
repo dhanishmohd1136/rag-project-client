@@ -36,6 +36,24 @@ export const apiClient = {
     return response.json();
   },
 
+  async put(endpoint: string, data: unknown, token?: string | null) {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+    const response = await fetch(`${API_URL}${endpoint}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`);
+    }
+    return response.json();
+  },
+
   async delete(endpoint: string, token?: string | null) {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",

@@ -4,8 +4,7 @@ import ProjectPage from "../page";
 
 interface ProjectSettingsPageProps {
   params: Promise<{
-    projectId?: string;
-    projectid?: string;
+    projectId: string;
   }>;
 }
 
