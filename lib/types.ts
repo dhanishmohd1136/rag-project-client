@@ -45,7 +45,7 @@ export interface Message {
   role: "user" | "assistant";
   created_at: string;
   chat_id: string;
-  clerk_id?: string;
+  clerk_id: string;
   citations?: Array<{
     filename: string;
     page: number;
@@ -58,5 +58,9 @@ export interface Chat {
   title: string;
   messages?: Message[];
   created_at: string;
-  clerk_id?: string;
+  clerk_id: string;
+}
+
+export interface ChatWithMessages extends Chat {
+  messages: Message[];
 }
